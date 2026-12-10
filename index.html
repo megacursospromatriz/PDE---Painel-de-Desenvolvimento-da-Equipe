@@ -5066,7 +5066,8 @@ function subscriptionsFiltered(quickOverride){
   // olhava o vencimento: como dar baixa empurra o vencimento pro mes seguinte,
   // filtrar "agosto" zerava a lista mesmo havendo pagamentos de agosto no
   // historico -- e junto zerava o filtro rapido "Pagas no periodo".
-  if(f.dataInicio || f.dataFim){
+  // A aba Pausadas mostra todas as pausadas, de qualquer mês
+  if((f.dataInicio || f.dataFim) && quick!=="pausadas"){
     const dentroDoPeriodo = (d)=> !!d && (!f.dataInicio || d>=f.dataInicio) && (!f.dataFim || d<=f.dataFim);
     // Se o período inclui hoje, as contas atrasadas de meses anteriores
     // continuam aparecendo: elas ainda precisam ser pagas.
@@ -5095,6 +5096,7 @@ function subscriptionsFiltered(quickOverride){
     return s.historicoPagamentos.some(p=> (!f.dataInicio || p.data>=f.dataInicio) && (!f.dataFim || p.data<=f.dataFim));
   });
   if(quick==='canceladas') list = list.filter(s=>subEffectiveStatus(s)==='cancelada');
+  if(quick==='pausadas') list = list.filter(s=>subEffectiveStatus(s)==='pausada');
   if(quick==='proximas') list = list.filter(s=>{ if(subEffectiveStatus(s)==='cancelada') return false; const d=subDaysUntilRenewal(s); return d!==null && d>=0 && d<=30; });
   // Abas por ciclo de cobrança. Canceladas ficam só na aba "Canceladas".
   if(quick && quick.startsWith('ciclo_')){
@@ -5138,7 +5140,7 @@ function subSummaryForScreen(){
 // Nome da aba ativa, para a linha de total no fim da tabela.
 function subQuickLabel(quick){
   if(quick && quick.startsWith('ciclo_')) return subCycleMeta(quick.slice(6)).label;
-  return ({mes_atual:'Mês Atual', ativas:'Ativas', vencidas:'Vencidas', pagas:'Pagas', canceladas:'Canceladas', proximas:'Vencendo em 30 dias'})[quick] || 'Todas';
+  return ({mes_atual:'Mês Atual', ativas:'Ativas', vencidas:'Vencidas', pagas:'Pagas', canceladas:'Canceladas', pausadas:'Pausadas', proximas:'Vencendo em 30 dias'})[quick] || 'Todas';
 }
 function subscriptionsTemplate(){
   subAplicarPeriodoAuto();
@@ -5219,6 +5221,7 @@ function subscriptionsTemplate(){
       <button class="chip ${state.subQuickFilter==='vencidas'?'active':''}" data-sub-quick="vencidas">Vencidas (${subQuickCount('vencidas')})</button>
       <button class="chip ${state.subQuickFilter==='pagas'?'active':''}" data-sub-quick="pagas">Pagas${(f.dataInicio||f.dataFim)?' no período':''} (${subQuickCount('pagas')})</button>
       <button class="chip ${state.subQuickFilter==='canceladas'?'active':''}" data-sub-quick="canceladas">Canceladas (${subQuickCount('canceladas')})</button>
+      <button class="chip ${state.subQuickFilter==='pausadas'?'active':''}" data-sub-quick="pausadas">Pausadas (${subQuickCount('pausadas')})</button>
       ${SUB_QUICK_CICLOS.map(c=>`<button class="chip ${state.subQuickFilter==='ciclo_'+c.key?'active':''}" data-sub-quick="ciclo_${c.key}">${c.label} (${subQuickCount('ciclo_'+c.key)})</button>`).join('')}
     </div>
 
