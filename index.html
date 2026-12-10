@@ -1512,7 +1512,7 @@ async function saveW2H(){
 }
 async function saveFinPurchases(){
   try{ await window.storage.set('mega_fin_purchases', JSON.stringify(state.finPurchases), true); }
-  catch(e){ toast('Erro ao salvar compras. Tente novamente.', 'err'); }
+  catch(e){ toast('Erro ao salvar despesas. Tente novamente.', 'err'); }
 }
 async function saveFinSuppliers(){
   try{ await window.storage.set('mega_fin_suppliers', JSON.stringify(state.finSuppliers), true); }
@@ -2109,7 +2109,7 @@ function shellTemplate(){
     daily: u.role==='master' ? 'Compromissos e tarefas de cada dia, por horário.' : 'Seus compromissos e tarefas de hoje, por horário.',
     user_agenda:'Visualize, crie e edite a agenda mensal de qualquer usuário.',
     history:'Tudo que aconteceu no painel, em um só lugar.',
-    financeiro:'Controle de compras, fornecedores e projetos.',
+    financeiro:'Controle de despesas, fornecedores e projetos.',
     implantacao:'Unidades em implantação — itens, responsáveis, etapas e fotos.',
     repasse:'Valores de repasse, nota fiscal e dados bancários.',
     checklist:'Lista rápida de pendências por colaborador.',
@@ -5308,14 +5308,16 @@ function openMarkPaidModal(sub){
     render();
   });
 }
-function openSubscriptionModal(existing){
-  const isEdit = !!existing;
+function openSubscriptionModal(existingArg, modelo){
+  // "modelo": cópia de outra assinatura — abre como nova, já preenchida
+  const isEdit = !!existingArg;
+  const existing = existingArg || modelo || null;
   const supplierResp = [...new Set(usersAtivos().map(u=>u.name))];
   const html = `
   <div class="modal-backdrop" id="subModalBackdrop">
     <div class="modal">
       <div class="modal-head">
-        <h3>${isEdit?'Editar assinatura':'Nova assinatura'}</h3>
+        <h3>${isEdit?'Editar assinatura':modelo?'Copiar assinatura':'Nova assinatura'}</h3>
         <button class="modal-close" id="subModalClose">${icon('x',18)}</button>
       </div>
       <div class="modal-body">
@@ -5345,6 +5347,7 @@ function openSubscriptionModal(existing){
           </div>` : ''}
           `;
         })() : ''}
+        ${modelo ? `<div class="hint-text" style="margin-bottom:12px;background:#e8edfb;color:#2148c9;padding:10px 12px;border-radius:9px;font-weight:600;">Cópia de "${escapeHtml(modelo.ferramenta||'')}". Escolha a outra empresa em <b>Empresa / Grupo</b> e clique em Cadastrar. O histórico de pagamentos não é copiado.</div>` : ''}
         <form id="subForm">
           <div class="fin-form-section">Dados da assinatura</div>
           <div class="grid3">
@@ -5403,6 +5406,7 @@ function openSubscriptionModal(existing){
         </form>
       </div>
       <div class="modal-foot">
+        ${isEdit ? `<button class="btn btn-ghost" id="subModalCopy" type="button" style="margin-right:auto;">${icon('plus',14)} Copiar para outra empresa</button>` : ''}
         <button class="btn btn-ghost" id="subModalCancel">Cancelar</button>
         <button class="btn btn-primary" id="subModalSave">${isEdit?'Salvar':'Cadastrar'}</button>
       </div>
@@ -5415,6 +5419,8 @@ function openSubscriptionModal(existing){
   document.getElementById('subModalBackdrop').addEventListener('click', e=>{ if(e.target.id==='subModalBackdrop') close(); });
   const payBtn = document.getElementById('subModalPayBtn');
   if(payBtn) payBtn.addEventListener('click', ()=>{ close(); openMarkPaidModal(existing); });
+  const copyBtn = document.getElementById('subModalCopy');
+  if(copyBtn) copyBtn.addEventListener('click', ()=>{ close(); openSubscriptionModal(null, existing); });
   // ao fechar a edição do pagamento, volta para esta assinatura
   const reabrir = ()=>{ const atual = state.subscriptions.find(x=>x.id===existing.id); if(atual) openSubscriptionModal(atual); };
   document.querySelectorAll('[data-hist-edit]').forEach(b=>b.addEventListener('click', ()=>openEditPaymentModal(existing.id, Number(b.dataset.histEdit), reabrir)));
@@ -6300,7 +6306,7 @@ function financeiroTemplate(){
   const topView = state.finTopView || 'compras';
   return `
     <div class="fin-subnav" style="margin-bottom:18px;">
-      <button class="fin-subtab ${topView==='compras'?'active':''}" data-fin-top-tab="compras">${icon('financeiro',14)} Compras</button>
+      <button class="fin-subtab ${topView==='compras'?'active':''}" data-fin-top-tab="compras">${icon('financeiro',14)} Despesas</button>
       <button class="fin-subtab ${topView==='assinaturas'?'active':''}" data-fin-top-tab="assinaturas">${icon('calendarGrid',14)} Assinaturas</button>
     </div>
     ${topView==='compras' ? finComprasGroupTemplate() : subscriptionsTemplate()}
@@ -6312,7 +6318,7 @@ function finComprasGroupTemplate(){
   const sub = state.finSubView;
   return `
     <div class="fin-subnav">
-      <button class="fin-subtab ${sub==='compras'?'active':''}" data-fin-tab="compras">${icon('financeiro',14)} Compras</button>
+      <button class="fin-subtab ${sub==='compras'?'active':''}" data-fin-tab="compras">${icon('financeiro',14)} Despesas</button>
       <button class="fin-subtab ${sub==='dashboard'?'active':''}" data-fin-tab="dashboard">${icon('grid',14)} Fechamento Mensal</button>
       <button class="fin-subtab ${sub==='fornecedores'?'active':''}" data-fin-tab="fornecedores">${icon('users',14)} Fornecedores</button>
       <button class="fin-subtab ${sub==='projetos'?'active':''}" data-fin-tab="projetos">${icon('clipboard',14)} Projetos</button>
@@ -6840,11 +6846,11 @@ function attachImplantacaoEvents(){
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         <div class="fin-total-badge">
           <div>
-            <div class="lbl">Total em compras</div>
+            <div class="lbl">Total em despesas</div>
             <b>${fmtBRL(total)}</b>
           </div>
           <span class="fin-total-sep"></span>
-          <span class="cnt">${rows.length}<br>compra(s)</span>
+          <span class="cnt">${rows.length}<br>despesa(s)</span>
         </div>
         <div style="position:relative;display:flex;align-items:center;">
           <span style="position:absolute;left:10px;display:flex;color:var(--text-400);pointer-events:none;">${icon('search',14)}</span>
@@ -6860,7 +6866,7 @@ function attachImplantacaoEvents(){
         </select>
         ${(state.finComprasFilterMonth||state.finComprasFilterYear||state.finComprasSearch) ? `<button class="btn btn-ghost btn-sm" id="finComprasFilterClear">${icon('x',13)} Limpar</button>` : ''}
       </div>
-      <button class="btn btn-primary" id="finNewPurchaseBtn">${icon('plus',16)} Nova compra</button>
+      <button class="btn btn-primary" id="finNewPurchaseBtn">${icon('plus',16)} Nova despesa</button>
     </div>
     ${rows.length ? `
     <div class="table-wrap">
@@ -6890,8 +6896,8 @@ function attachImplantacaoEvents(){
         </tbody>
       </table>
     </div>` : (state.finComprasSearch||state.finComprasFilterMonth||state.finComprasFilterYear)
-      ? `<div class="empty-state">${icon('search',40)}<h3>Nada encontrado</h3><p>Nenhuma compra bate com a busca ou os filtros atuais.</p></div>`
-      : `<div class="empty-state">${icon('financeiro',40)}<h3>Nenhuma compra registrada</h3><p>Clique em "Nova compra" para começar.</p></div>`}
+      ? `<div class="empty-state">${icon('search',40)}<h3>Nada encontrado</h3><p>Nenhuma despesa bate com a busca ou os filtros atuais.</p></div>`
+      : `<div class="empty-state">${icon('financeiro',40)}<h3>Nenhuma despesa registrada</h3><p>Clique em "Nova despesa" para começar.</p></div>`}
   `;
 }
 function openPurchaseModal(existing){
@@ -6902,7 +6908,7 @@ function openPurchaseModal(existing){
   <div class="modal-backdrop" id="finPurchaseBackdrop">
     <div class="modal">
       <div class="modal-head">
-        <h3>${isEdit?'Editar compra':'Nova compra'}</h3>
+        <h3>${isEdit?'Editar despesa':'Nova despesa'}</h3>
         <button class="modal-close" id="finPurchaseClose">${icon('x',18)}</button>
       </div>
       <div class="modal-body">
@@ -6922,7 +6928,7 @@ function openPurchaseModal(existing){
             <div class="field"><label for="fpUnit">Unidade</label><input type="text" id="fpUnit" value="${existing?escapeHtml(existing.unit||''):''}" placeholder="Ex: 160x60, 3m², un."></div>
           </div>
           <div class="grid3">
-            <div class="field"><label for="fpQty">Qtd. comprada</label><input type="number" id="fpQty" step="0.01" value="${existing?existing.qty:'1'}"></div>
+            <div class="field"><label for="fpQty">Quantidade</label><input type="number" id="fpQty" step="0.01" value="${existing?existing.qty:'1'}"></div>
             <div class="field"><label for="fpPrice">Preço unit. (R$)</label><input type="number" id="fpPrice" step="0.01" value="${existing?existing.unitPrice:''}"></div>
             <div class="field"><label>Total (R$)</label><input type="text" id="fpTotalPreview" disabled value="${fmtBRL(existing?(existing.qty*existing.unitPrice):0)}"></div>
           </div>
@@ -6971,8 +6977,8 @@ function openPurchaseModal(existing){
       project: document.getElementById('fpProject').value.trim(),
       notes: document.getElementById('fpNotes').value.trim(),
     };
-    if(isEdit){ Object.assign(existing, data); toast('Compra atualizada.'); }
-    else { state.finPurchases.push({id:uid('fp'), ...data, createdAt:Date.now()}); toast('Compra cadastrada.'); }
+    if(isEdit){ Object.assign(existing, data); toast('Despesa atualizada.'); }
+    else { state.finPurchases.push({id:uid('fp'), ...data, createdAt:Date.now()}); toast('Despesa cadastrada.'); }
     await saveFinPurchases();
     close(); render();
   });
@@ -7214,7 +7220,7 @@ function exportFinanceiroExcel(){
   const wb = XLSX.utils.book_new();
 
   const comprasRows = [
-    ['REGISTRO DE COMPRAS'], [],
+    ['REGISTRO DE DESPESAS'], [],
     ['Data','Marca','Fornecedor','Item','Unid.','Qtd. Comprada','Preço Unit. (R$)','Total (R$)','Forma de Pagamento','Projeto Vinculado','Observações','Mês (ref.)'],
     ...state.finPurchases.map(p=>[
       p.date?formatDateBR(p.date):'', companyMeta(p.brand).label, p.supplier||'', p.item||'', p.unit||'',
@@ -7222,7 +7228,7 @@ function exportFinanceiroExcel(){
       p.date?monthRefOf(p.date):'',
     ]),
   ];
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(comprasRows), 'Compras');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(comprasRows), 'Despesas');
 
   const refs = [...new Set(state.finPurchases.map(p=>monthRefOf(p.date)).filter(Boolean))].sort();
   const fechRows = [['FECHAMENTO MENSAL — CONTROLE FINANCEIRO'], [], ['Mês','TOTAL CUSTOS (R$)']];
@@ -7285,7 +7291,7 @@ async function importFinanceiroExcel(file){
   };
 
   const newPurchases = [];
-  const comprasRows = sheetRows(findSheet('compras'));
+  const comprasRows = sheetRows(findSheet('despesa','compras'));
   const cIdx = findHeaderRow(comprasRows, ['data','fornecedor']);
   if(cIdx>=0){
     for(let i=cIdx+1;i<comprasRows.length;i++){
@@ -7338,7 +7344,7 @@ async function importFinanceiroExcel(file){
     toast('Nenhum dado reconhecido nesse arquivo.', 'err');
     return;
   }
-  openConfirmModal(`Encontramos ${newPurchases.length} compra(s), ${newSuppliers.length} fornecedor(es) e ${newProjects.length} projeto(s). Importar tudo (adiciona ao que já existe)?`, async ()=>{
+  openConfirmModal(`Encontramos ${newPurchases.length} despesa(s), ${newSuppliers.length} fornecedor(es) e ${newProjects.length} projeto(s). Importar tudo (adiciona ao que já existe)?`, async ()=>{
     state.finPurchases.push(...newPurchases);
     state.finSuppliers.push(...newSuppliers);
     state.finProjects.push(...newProjects);
@@ -7381,9 +7387,9 @@ function attachFinanceiroEvents(){
   }));
   document.querySelectorAll('[data-fin-del-purchase]').forEach(b=>b.addEventListener('click', ()=>{
     const r = state.finPurchases.find(x=>x.id===b.dataset.finDelPurchase); if(!r) return;
-    openConfirmModal(`Excluir a compra "${r.item||r.supplier}"?`, async ()=>{
+    openConfirmModal(`Excluir a despesa "${r.item||r.supplier}"?`, async ()=>{
       state.finPurchases = state.finPurchases.filter(x=>x.id!==r.id);
-      await saveFinPurchases(); toast('Compra excluída.'); render();
+      await saveFinPurchases(); toast('Despesa excluída.'); render();
     });
   }));
 
