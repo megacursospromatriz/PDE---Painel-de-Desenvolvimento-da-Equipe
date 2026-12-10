@@ -5799,8 +5799,14 @@ function closingData(dataInicio, dataFim, company){
   pagamentos.sort((a,b)=> a.data<b.data ? -1 : a.data>b.data ? 1 : 0);
   const emAberto = subsVivas
     .filter(s=>!['cancelada','pausada'].includes(subEffectiveStatus(s)))
-    .filter(s=>dentro(s.dataVencimento) && !(s.historicoPagamentos||[]).some(p=>dentro(p.data)))
-    .map(s=>({sub:s, data:s.dataVencimento, valor:Number(s.valor)||0}))
+    .filter(s=>{
+      if(!s.dataVencimento || s.dataVencimento>dataFim) return false;
+      if((s.historicoPagamentos||[]).some(p=>dentro(p.data))) return false;
+      if(dentro(s.dataVencimento)) return true;
+      // venceu antes do período e continua sem pagar: entra como atrasada
+      return subEffectiveStatus(s)==='vencida';
+    })
+    .map(s=>({sub:s, data:s.dataVencimento, valor:Number(s.valor)||0, atrasada: s.dataVencimento<dataInicio}))
     .sort((a,b)=> a.data<b.data ? -1 : a.data>b.data ? 1 : 0);
   const ativas = subsVivas.filter(s=>!['cancelada','pausada'].includes(subEffectiveStatus(s)))
     .sort((a,b)=> (a.ferramenta||'').localeCompare(b.ferramenta||''));
@@ -5839,7 +5845,7 @@ function closingReportHtml(dataInicio, dataFim, company, incluirInventario){
       <td>${escapeHtml(r.sub.ferramenta||'—')}${r.sub.plano?` <span style="color:#777;">(${escapeHtml(r.sub.plano)})</span>`:''}</td>
       <td>${escapeHtml(r.sub.categoria||'—')}</td>
       <td>${escapeHtml(companyMeta(r.sub.grupo).label)}</td>
-      <td>${r.data?formatDateBR(r.data):'—'}</td>
+      <td>${r.data?formatDateBR(r.data):'—'}${r.atrasada?' <b style="color:#c0392b;">(em atraso)</b>':''}</td>
       <td class="num">${fmtBRL(r.valor)}</td>
     </tr>`).join('');
   const tabela = (titulo, arr, total, vazio)=> `
@@ -5886,13 +5892,13 @@ function closingReportHtml(dataInicio, dataFim, company, incluirInventario){
     </div>
     <div class="pr-resumo">
       <div class="pr-box"><b>Pago no período</b><span>${fmtBRL(d.totalPago)}</span></div>
-      <div class="pr-box"><b>Em aberto no período</b><span>${fmtBRL(d.totalAberto)}</span></div>
+      <div class="pr-box"><b>Em aberto (com atrasados)</b><span>${fmtBRL(d.totalAberto)}</span></div>
       <div class="pr-box"><b>Assinaturas ativas</b><span>${d.ativas.length}</span></div>
       <div class="pr-box"><b>Custo mensal equiv.</b><span>${fmtBRL(d.mensalEquivalente)}</span></div>
       <div class="pr-box"><b>Previsto ${escapeHtml(monthLabelPT(d.proximoMes))}</b><span>${fmtBRL(d.totalPrevisto)}</span></div>
     </div>
     ${tabela('Pagamentos realizados no período', d.pagamentos, d.totalPago, 'Nenhum pagamento registrado neste período.')}
-    ${tabela('Vencimentos em aberto no período', d.emAberto, d.totalAberto, 'Nenhum vencimento em aberto neste período.')}
+    ${tabela('Vencimentos em aberto (inclui atrasados)', d.emAberto, d.totalAberto, 'Nenhum vencimento em aberto neste período.')}
     <h2>Previsão de cobranças em ${escapeHtml(monthLabelPT(d.proximoMes))}</h2>
     <div class="pr-nota">Entram apenas as assinaturas cuja cobrança cai nesse mês. Trimestrais, semestrais e anuais só aparecem no mês em que forem efetivamente cobradas — por isso o total abaixo não é o custo mensal equivalente.</div>
     ${d.previsao.length ? `
