@@ -761,6 +761,24 @@
 
   /* -------- team table -------- */
   .table-wrap{background:#fff;border-radius:14px;border:1.5px solid var(--line);overflow:hidden;box-shadow:var(--shadow-card);}
+  /* Celular: no Financeiro cada linha da tabela vira um cartão */
+  @media (max-width:760px){
+    .table-wrap.tbl-cards{background:transparent;border:none;box-shadow:none;overflow:visible;border-radius:0;}
+    .tbl-cards table,.tbl-cards tbody,.tbl-cards tfoot,.tbl-cards tr,.tbl-cards td{display:block;width:100%;}
+    .tbl-cards thead{display:none;}
+    .tbl-cards tr{background:#fff;border:1.5px solid var(--line);border-radius:12px;margin-bottom:10px;padding:4px 0;box-shadow:var(--shadow-card);}
+    .tbl-cards td{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 14px;border:none !important;text-align:right;font-size:14.5px;}
+    .tbl-cards td::before{content:attr(data-label);font-size:11.5px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:var(--text-400);text-align:left;flex-shrink:0;}
+    .tbl-cards td[data-label=""]::before{display:none;}
+    .tbl-cards td:first-child{justify-content:flex-start;text-align:left;font-size:16px;font-weight:700;border-bottom:1px solid var(--line-soft) !important;padding-bottom:9px;margin-bottom:2px;}
+    .tbl-cards td:first-child::before{display:none;}
+    .tbl-cards td:empty{display:none;}
+    .tbl-cards .row-actions{justify-content:flex-end;width:100%;}
+    .tbl-cards tfoot tr{background:#e8edfb;}
+    .tbl-cards tr.sub-row-overdue{background:var(--red-bg);}
+    .tbl-cards tr.sub-row-urgent{background:#fdf1de;}
+    .tbl-cards tfoot td{justify-content:space-between;}
+  }
   table{width:100%;border-collapse:collapse;font-size:15.1px;}
   th{text-align:left;font-size:12.3px;text-transform:uppercase;letter-spacing:.04em;color:var(--text-400);padding:13px 18px;border-bottom:1.5px solid var(--line);}
   td{padding:13px 18px;border-bottom:1px solid var(--line-soft);}
@@ -1992,6 +2010,20 @@ function render(){
   }
   app.innerHTML = shellTemplate();
   attachShellEvents();
+  rotularTabelasCelular();
+}
+// Celular: cada célula ganha o nome da coluna, para a tabela virar cartões
+function rotularTabelasCelular(root){
+  if(!root){ if(state.view!=='financeiro') return; root = document.getElementById('viewContent'); }
+  if(!root) return;
+  root.querySelectorAll('.table-wrap').forEach(w=>{
+    w.classList.add('tbl-cards');
+    const heads = [...w.querySelectorAll('thead th')].map(th=>th.textContent.trim());
+    w.querySelectorAll('tbody tr').forEach(tr=>[...tr.children].forEach((td,i)=>{
+      if(!td.hasAttribute('data-label')) td.setAttribute('data-label', td.colSpan>1 ? '' : (heads[i]||''));
+    }));
+    w.querySelectorAll('tfoot td').forEach(td=>td.setAttribute('data-label',''));
+  });
 }
 
 /* ================= LOGIN ================= */
@@ -4929,7 +4961,13 @@ function subStatusMeta(key){ return SUB_STATUS.find(s=>s.key===key) || SUB_STATU
 // breve" NUNCA são escolhidos à mão — são calculados sozinhos a partir da
 // data de vencimento, toda vez que a tela é desenhada.
 const SUB_MANUAL_STATUS = ['ativa','cancelada','teste','pausada'];
+// Cancelamento com data: até a data a conta segue normal (ainda tem a última
+// cobrança para pagar); a partir dela vira "Cancelada" e sai de tudo.
+function subCancelamentoAgendado(sub){
+  return (sub && sub.status==='cancelada' && sub.dataCancelamento && sub.dataCancelamento > todayStr()) ? sub.dataCancelamento : '';
+}
 function subEffectiveStatus(sub){
+  if(subCancelamentoAgendado(sub)) return subEffectiveStatus({...sub, status:'ativa'});
   if(sub.status && sub.status!=='ativa' && SUB_MANUAL_STATUS.includes(sub.status)) return sub.status;
   if(!sub.dataVencimento) return 'ativa';
   const today = todayStr();
@@ -5025,8 +5063,8 @@ function subscriptionsSummary(allSubs, dateFilter){
 
   // Estimativa anual usa o valor normalizado por assinatura (mais estável que
   // projetar o mês corrente x12, que varia muito conforme o que cai nesse mês).
-  const custoMensalEquivalente = activeIsh.reduce((sum,s)=>sum+subMonthlyEquivalent(s),0);
-  const detCustoAnual = activeIsh
+  const custoMensalEquivalente = activeIsh.filter(s=>!subCancelamentoAgendado(s)).reduce((sum,s)=>sum+subMonthlyEquivalent(s),0);
+  const detCustoAnual = activeIsh.filter(s=>!subCancelamentoAgendado(s))
     .filter(s=>subMonthlyEquivalent(s)>0)
     .map(s=>({sub:s, subId:s.id, data:s.dataVencimento, valor:subMonthlyEquivalent(s)*12, tipo:subCycleMeta(s.ciclo).label+' · '+fmtBRL(subMonthlyEquivalent(s))+'/mês'}));
   const detAtivas = activeIsh.map(s=>({sub:s, subId:s.id, data:s.dataVencimento, valor:Number(s.valor)||0, tipo:subStatusMeta(subEffectiveStatus(s)).label}));
@@ -5281,7 +5319,7 @@ function subscriptionsTemplate(){
               <td>${subCycleMeta(s.ciclo).label}</td>
               <td class="mono">${s.dataVencimento?formatDateBR(s.dataVencimento):'—'}</td>
               <td class="mono" style="color:var(--text-400);">${lastPaid?formatDateBR(lastPaid.data):'—'}</td>
-              <td><span class="status-pill" style="background:${sm.bg};color:${sm.color};"><span class="dot" style="background:${sm.color}"></span>${sm.label}</span></td>
+              <td><span class="status-pill" style="background:${sm.bg};color:${sm.color};"><span class="dot" style="background:${sm.color}"></span>${sm.label}</span>${subCancelamentoAgendado(s) ? `<div style="font-size:12px;font-weight:700;color:#c0392b;margin-top:4px;">Cancela em ${formatDateBR(s.dataCancelamento)}</div>` : ''}</td>
               <td>
                 <div class="row-actions">
                   ${canMarkPaid ? `<button class="btn btn-icon" data-sub-pay="${s.id}" title="Dar baixa (registrar pagamento)" style="color:var(--green);border-color:#bfe8d3;">${icon('check',14)}</button>` : ''}
@@ -5452,6 +5490,11 @@ function openSubscriptionModal(existingArg, modelo){
             <select id="subStatus">${SUB_MANUAL_STATUS.map(key=>{ const s=subStatusMeta(key); return `<option value="${s.key}" ${existing?.status===s.key?'selected':(!existing&&s.key==='ativa'?'selected':'')}>${s.label}</option>`; }).join('')}</select>
             <div class="hint-text">"Vencida" e "Vence em breve" aparecem sozinhos aqui, calculados pela data de vencimento — não precisa marcar manualmente.</div>
           </div>
+          <div class="field" id="subCancelBox" style="${existing?.status==='cancelada'?'':'display:none;'}">
+            <label for="subDataCancelamento">Cancelar a partir de</label>
+            <input type="date" id="subDataCancelamento" value="${existing?.dataCancelamento||''}">
+            <div class="hint-text">Até esta data a conta continua aparecendo normalmente, para você pagar a última cobrança. A partir dela, sai das listas, do relatório e da previsão. Deixe em branco para cancelar na hora.</div>
+          </div>
 
           <div class="fin-form-section">Observações</div>
           <div class="field"><textarea id="subObs" placeholder="Detalhes adicionais...">${existing?escapeHtml(existing.observacoes||''):''}</textarea></div>
@@ -5473,6 +5516,18 @@ function openSubscriptionModal(existingArg, modelo){
   if(payBtn) payBtn.addEventListener('click', ()=>{ close(); openMarkPaidModal(existing); });
   const copyBtn = document.getElementById('subModalCopy');
   if(copyBtn) copyBtn.addEventListener('click', ()=>{ close(); openSubscriptionModal(null, existing); });
+  // mostra a data de cancelamento só quando o status é "Cancelada"
+  const statusSel = document.getElementById('subStatus');
+  statusSel.addEventListener('change', ()=>{
+    const box = document.getElementById('subCancelBox');
+    const cancelada = statusSel.value==='cancelada';
+    box.style.display = cancelada ? '' : 'none';
+    const inp = document.getElementById('subDataCancelamento');
+    if(cancelada && !inp.value){ // sugestão: 1º dia do mês que vem
+      const [y,m] = todayStr().split('-').map(Number);
+      inp.value = m===12 ? `${y+1}-01-01` : `${y}-${pad2(m+1)}-01`;
+    }
+  });
   // ao fechar a edição do pagamento, volta para esta assinatura
   const reabrir = ()=>{ const atual = state.subscriptions.find(x=>x.id===existing.id); if(atual) openSubscriptionModal(atual); };
   document.querySelectorAll('[data-hist-edit]').forEach(b=>b.addEventListener('click', ()=>openEditPaymentModal(existing.id, Number(b.dataset.histEdit), reabrir)));
@@ -5493,7 +5548,9 @@ function openSubscriptionModal(existingArg, modelo){
       dataContratacao: document.getElementById('subContratacao').value, dataVencimento: document.getElementById('subVencimento').value,
       formaPagamento: document.getElementById('subPagamento').value.trim(), responsavel: document.getElementById('subResponsavel').value.trim(),
       login: document.getElementById('subLogin').value.trim(), senha: document.getElementById('subSenha').value,
-      status: document.getElementById('subStatus').value, observacoes: document.getElementById('subObs').value.trim(),
+      status: document.getElementById('subStatus').value,
+      dataCancelamento: document.getElementById('subStatus').value==='cancelada' ? document.getElementById('subDataCancelamento').value : '',
+      observacoes: document.getElementById('subObs').value.trim(),
       updatedAt: Date.now(),
     };
     if(isEdit){ Object.assign(existing, data); toast('Assinatura atualizada.'); }
@@ -5784,6 +5841,7 @@ function subDueDatesInMonth(sub, anoMes){
   const ultimoDia = new Date(d.getFullYear(), d.getMonth()+1, 0).getDate();
   d.setDate(Math.min(base.getDate(), ultimoDia));
   out.push(`${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`);
+  if(sub.status==='cancelada' && sub.dataCancelamento) return out.filter(dt=>dt < sub.dataCancelamento);
   return out;
 }
 // Junta tudo que compõe o fechamento de um período: o que foi pago, o que
@@ -5829,7 +5887,7 @@ function closingData(dataInicio, dataFim, company){
     totalPago: soma(pagamentos),
     totalAberto: soma(emAberto),
     totalPrevisto: soma(previsao),
-    mensalEquivalente: ativas.reduce((t,s)=>t+subMonthlyEquivalent(s), 0),
+    mensalEquivalente: ativas.filter(s=>!subCancelamentoAgendado(s)).reduce((t,s)=>t+subMonthlyEquivalent(s), 0),
     porEmpresa: agrupa(pagamentos, r=>companyMeta(r.sub.grupo).label),
     porCategoria: agrupa(pagamentos, r=>r.sub.categoria||'Sem categoria'),
   };
@@ -6072,6 +6130,7 @@ function openSubDetailModal(key){
   </div>`;
   const root = document.getElementById('modalRoot');
   root.innerHTML = html;
+  rotularTabelasCelular(root);
   const close = ()=>{ root.innerHTML=''; };
   document.getElementById('subDetailClose').addEventListener('click', close);
   document.getElementById('subDetailOk').addEventListener('click', close);
