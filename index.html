@@ -4961,6 +4961,10 @@ function subDaysUntilRenewal(sub){
 }
 function subscriptionsSummary(allSubs, dateFilter){
   dateFilter = dateFilter || {};
+  // Assinatura excluída some de tudo, mas os pagamentos que ela já teve
+  // continuam contando no mês em que foram feitos.
+  const comExcluidas = allSubs;
+  allSubs = allSubs.filter(s=>!s.excluida);
   const activeIsh = allSubs.filter(s=>!['cancelada','pausada'].includes(subEffectiveStatus(s)));
 
   // "Total desembolsado" = soma de TODOS os pagamentos já registrados (histórico
@@ -4970,7 +4974,7 @@ function subscriptionsSummary(allSubs, dateFilter){
   // o lançamento direto pelo modal do card.
   let totalDesembolsado = 0;
   const detTotalDesembolsado = [];
-  allSubs.forEach(s=>(s.historicoPagamentos||[]).forEach((p,pi)=>{
+  comExcluidas.forEach(s=>(s.historicoPagamentos||[]).forEach((p,pi)=>{
     if(dateFilter.dataInicio && p.data < dateFilter.dataInicio) return;
     if(dateFilter.dataFim && p.data > dateFilter.dataFim) return;
     totalDesembolsado += Number(p.valor)||0;
@@ -4982,7 +4986,7 @@ function subscriptionsSummary(allSubs, dateFilter){
   let pagoMes = 0;
   const detPagoMes = [];
   const pagasNesteMes = new Set();
-  allSubs.forEach(s=>(s.historicoPagamentos||[]).forEach((p,pi)=>{
+  comExcluidas.forEach(s=>(s.historicoPagamentos||[]).forEach((p,pi)=>{
     if(p.data && p.data.startsWith(curMonthPrefix)){
       pagoMes += Number(p.valor)||0;
       detPagoMes.push({sub:s, subId:s.id, pagIdx:pi, data:p.data, valor:Number(p.valor)||0, tipo:'Pago'});
@@ -5056,7 +5060,8 @@ function subAplicarPeriodoAuto(){
 function subscriptionsFiltered(quickOverride){
   subAplicarPeriodoAuto();
   const quick = (quickOverride===undefined) ? state.subQuickFilter : quickOverride;
-  let list = state.subscriptions.slice();
+  // excluídas só aparecem na aba "Pagas", para mostrar o que já foi pago
+  let list = state.subscriptions.filter(s=>!s.excluida || quick==='pagas');
   const f = state.subFilter;
   if(f.company!=='todas') list = list.filter(s=>s.grupo===f.company);
   if(f.category!=='todas') list = list.filter(s=>s.categoria===f.category);
@@ -5232,11 +5237,22 @@ function subscriptionsTemplate(){
         <tbody>
           ${list.map(s=>{
             const effStatus = subEffectiveStatus(s);
-            const sm = subStatusMeta(effStatus);
+            const sm = s.excluida ? {label:'Excluída', color:'#6b7280', bg:'#eceef1'} : subStatusMeta(effStatus);
             const daysLeft = subDaysUntilRenewal(s);
             const rowClass = effStatus==='vencida' ? 'sub-row-overdue' : effStatus==='pendente' ? 'sub-row-urgent' : '';
             const canMarkPaid = !['cancelada','pausada'].includes(effStatus);
             const lastPaid = Array.isArray(s.historicoPagamentos) && s.historicoPagamentos.length ? s.historicoPagamentos[s.historicoPagamentos.length-1] : null;
+            if(s.excluida) return `<tr style="color:var(--text-400);">
+              <td style="font-weight:600;">${escapeHtml(s.ferramenta)}</td>
+              <td>${escapeHtml(s.categoria||'—')}</td>
+              <td>${escapeHtml(companyMeta(s.grupo).label)}</td>
+              <td class="mono">${fmtBRL(s.valor)}</td>
+              <td>${subCycleMeta(s.ciclo).label}</td>
+              <td class="mono">—</td>
+              <td class="mono">${lastPaid?formatDateBR(lastPaid.data):'—'}</td>
+              <td><span class="status-pill" style="background:${sm.bg};color:${sm.color};" title="Excluída em ${s.excluidaEm?formatDateBR(s.excluidaEm):'—'}. Os pagamentos já feitos continuam no histórico."><span class="dot" style="background:${sm.color}"></span>${sm.label}</span></td>
+              <td></td>
+            </tr>`;
             return `<tr data-sub-open="${s.id}" class="${rowClass}" style="cursor:pointer;">
               <td style="font-weight:600;">${escapeHtml(s.ferramenta)}</td>
               <td>${escapeHtml(s.categoria||'—')}</td>
@@ -5310,6 +5326,19 @@ function openMarkPaidModal(sub){
     close();
     render();
   });
+}
+async function subExcluir(s){
+  const temPagamento = Array.isArray(s.historicoPagamentos) && s.historicoPagamentos.length;
+  if(temPagamento){ s.excluida = true; s.excluidaEm = todayStr(); s.updatedAt = Date.now(); }
+  else state.subscriptions = state.subscriptions.filter(x=>x.id!==s.id);
+  await saveSubscriptions();
+  toast(temPagamento ? 'Assinatura excluída. Os pagamentos já feitos continuam no histórico de cada mês.' : 'Assinatura excluída.');
+}
+function subMsgExcluir(s){
+  const temPagamento = Array.isArray(s.historicoPagamentos) && s.historicoPagamentos.length;
+  return temPagamento
+    ? `Excluir a assinatura "${s.ferramenta}"? Ela some das listas e não gera mais cobrança, mas os pagamentos já feitos continuam contando no mês em que foram pagos.`
+    : `Excluir a assinatura "${s.ferramenta}"? Essa ação não pode ser desfeita.`;
 }
 function openSubscriptionModal(existingArg, modelo){
   // "modelo": cópia de outra assinatura — abre como nova, já preenchida
@@ -5458,7 +5487,7 @@ function exportSubscriptionsExcel(){
   if(!window.XLSX){ toast('Biblioteca de Excel não carregou — verifique sua internet.', 'err'); return; }
   const rows = [
     ['Grupo','Ferramenta','Categoria','Plano','Data da Contratação','Data de vencimento','Valor (R$)','Ciclo de Cobrança','Último Pagamento','Forma de Pagamento','Status','Login','Senha','Responsável','Observações'],
-    ...state.subscriptions.map(s=>{
+    ...state.subscriptions.filter(s=>!s.excluida).map(s=>{
       const lastPaid = Array.isArray(s.historicoPagamentos) && s.historicoPagamentos.length ? s.historicoPagamentos[s.historicoPagamentos.length-1] : null;
       return [
         companyMeta(s.grupo).label, s.ferramenta||'', s.categoria||'', s.plano||'',
@@ -5741,18 +5770,19 @@ function subDueDatesInMonth(sub, anoMes){
 // venceu e não foi pago, e o inventário do que está ativo.
 function closingData(dataInicio, dataFim, company){
   const subs = company==='todas' ? state.subscriptions.slice() : state.subscriptions.filter(s=>s.grupo===company);
+  const subsVivas = subs.filter(s=>!s.excluida); // excluídas entram só nos pagamentos já feitos
   const dentro = (d)=> !!d && d>=dataInicio && d<=dataFim;
   const pagamentos = [];
   subs.forEach(s=>(s.historicoPagamentos||[]).forEach(p=>{
     if(dentro(p.data)) pagamentos.push({sub:s, data:p.data, valor:Number(p.valor)||0});
   }));
   pagamentos.sort((a,b)=> a.data<b.data ? -1 : a.data>b.data ? 1 : 0);
-  const emAberto = subs
+  const emAberto = subsVivas
     .filter(s=>!['cancelada','pausada'].includes(subEffectiveStatus(s)))
     .filter(s=>dentro(s.dataVencimento) && !(s.historicoPagamentos||[]).some(p=>dentro(p.data)))
     .map(s=>({sub:s, data:s.dataVencimento, valor:Number(s.valor)||0}))
     .sort((a,b)=> a.data<b.data ? -1 : a.data>b.data ? 1 : 0);
-  const ativas = subs.filter(s=>!['cancelada','pausada'].includes(subEffectiveStatus(s)))
+  const ativas = subsVivas.filter(s=>!['cancelada','pausada'].includes(subEffectiveStatus(s)))
     .sort((a,b)=> (a.ferramenta||'').localeCompare(b.ferramenta||''));
   const soma = (arr)=>arr.reduce((t,r)=>t+(Number(r.valor)||0), 0);
   const agrupa = (arr, chave)=>{
@@ -6037,10 +6067,8 @@ function openSubDetailModal(key){
   root.querySelectorAll('[data-det-sub-del]').forEach(b=>b.addEventListener('click', ()=>{
     const s = state.subscriptions.find(x=>x.id===b.dataset.detSubDel);
     if(!s) return;
-    openConfirmModal(`Excluir a assinatura "${s.ferramenta}"? Essa ação não pode ser desfeita.`, async ()=>{
-      state.subscriptions = state.subscriptions.filter(x=>x.id!==s.id);
-      await saveSubscriptions();
-      toast('Assinatura excluída.');
+    openConfirmModal(subMsgExcluir(s), async ()=>{
+      await subExcluir(s);
       render();
       openSubDetailModal(key);
     });
@@ -6091,10 +6119,8 @@ function attachSubscriptionsEvents(){
   }));
   document.querySelectorAll('[data-sub-delete]').forEach(b=>b.addEventListener('click', ()=>{
     const s = state.subscriptions.find(x=>x.id===b.dataset.subDelete); if(!s) return;
-    openConfirmModal(`Excluir a assinatura "${s.ferramenta}"? Essa ação não pode ser desfeita.`, async ()=>{
-      state.subscriptions = state.subscriptions.filter(x=>x.id!==s.id);
-      await saveSubscriptions();
-      toast('Assinatura excluída.');
+    openConfirmModal(subMsgExcluir(s), async ()=>{
+      await subExcluir(s);
       render();
     });
   }));
